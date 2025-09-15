@@ -49,18 +49,6 @@ You should get a JSON response with the version.
 
 3. Prepare your Vegeta load tester
 
-Let’s say you already have the Go code we just fixed (your LoadAddAPI in apiloaders/load_add.go). Create a small main.go to run it:
-
-package main
-
-import "yourmodule/apiloaders"
-
-func main() {
-    apiloaders.LoadAddAPI()
-}
-
-
-Replace yourmodule with whatever your Go module path is (go.mod).
 
 4. Run Vegeta load test
 
