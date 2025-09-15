@@ -15,19 +15,18 @@ import (
 const (
 	ipfsPublishURL   = "http://127.0.0.1:5001/api/v0/name/publish"
 	ipfsResolveURL   = "http://127.0.0.1:5001/api/v0/name/resolve"
-	nameRequestsPerS = 1                // Lower RPS to avoid IPNS conflicts
-	nameRunDuration  = 30 * time.Second // Longer duration per request
+	nameRequestsPerS = 1
+	nameRunDuration  = 30 * time.Second
 	ipnsFilePath     = "published_ipns.json"
 )
 
-// LoadIPNSPublishAPI publishes CIDs via IPNS and logs each request
+// LoadIPNSPublishAPI publishes CIDs via IPNS
 func LoadIPNSPublishAPI() {
 	cids := loadCIDsFromFile()
 	if len(cids) == 0 {
 		log.Fatal("No CIDs found for IPNS publish")
 	}
 
-	// Ensure all keys exist
 	for i := 0; i < len(cids); i++ {
 		keyName := fmt.Sprintf("key-%d", i)
 		ensureIPFSKeyExists(keyName)
@@ -55,7 +54,6 @@ func LoadIPNSPublishAPI() {
 			},
 		}
 
-		// Small delay between requests to prevent rapid conflicts
 		time.Sleep(2 * time.Second)
 		return nil
 	}
@@ -95,7 +93,6 @@ func LoadIPNSPublishAPI() {
 	}
 }
 
-// ensureIPFSKeyExists creates the key if it does not already exist
 func ensureIPFSKeyExists(keyName string) {
 	out, err := exec.Command("ipfs", "key", "list", "-l").Output()
 	if err != nil {
@@ -110,17 +107,14 @@ func ensureIPFSKeyExists(keyName string) {
 	}
 }
 
-// containsKey checks if a key exists in `ipfs key list`
 func containsKey(listOutput, keyName string) bool {
 	return len(listOutput) > 0 && (len(listOutput) == 0 || stringContains(listOutput, keyName))
 }
 
-// stringContains is a helper to check substring
 func stringContains(str, substr string) bool {
 	return len(str) >= len(substr) && (len(str) == 0 || len(substr) == 0 || indexOf(str, substr) >= 0)
 }
 
-// simple indexOf function
 func indexOf(str, substr string) int {
 	for i := 0; i+len(substr) <= len(str); i++ {
 		if str[i:i+len(substr)] == substr {
@@ -161,8 +155,6 @@ func LoadIPNSResolveAPI() {
 
 	runVegeta(targeter, "ipfs-ipns-resolve-load", rate, duration, "/api/v0/name/resolve")
 }
-
-// --- Helper functions ---
 
 func loadNamesFromFile(path string) []string {
 	file, err := os.Open(path)

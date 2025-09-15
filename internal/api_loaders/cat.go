@@ -41,7 +41,7 @@ func LoadCatAPI() {
 		url := fmt.Sprintf("%s?arg=%s", catIPFSAPIURL, cid)
 
 		*t = vegeta.Target{
-			Method: "POST", // IPFS API /cat uses POST
+			Method: "POST",
 			URL:    url,
 			Header: http.Header{
 				"Content-Type": []string{"application/x-www-form-urlencoded"},

@@ -53,8 +53,6 @@ func LoadPinRmAPI() {
 	if len(cids) == 0 {
 		log.Fatal("No CIDs found for unpinning")
 	}
-
-	// Wait a few seconds to let pins propagate and avoid 500 errors
 	time.Sleep(2 * time.Second)
 
 	var idx uint64
@@ -80,7 +78,6 @@ func LoadPinRmAPI() {
 	runVegetaAttack("pin/rm", targeter, rate, duration)
 }
 
-// loadCIDsFromFile reads the CIDs from added_cids.json
 func loadCIDsFromFile() []string {
 	file, err := os.Open(cidFilePath)
 	if err != nil {
@@ -95,7 +92,6 @@ func loadCIDsFromFile() []string {
 	return cids
 }
 
-// runVegetaAttack executes a Vegeta attack for a given targeter
 func runVegetaAttack(name string, targeter vegeta.Targeter, rate vegeta.Rate, duration time.Duration) {
 	attacker := vegeta.NewAttacker()
 	var metrics vegeta.Metrics
@@ -106,7 +102,7 @@ func runVegetaAttack(name string, targeter vegeta.Targeter, rate vegeta.Rate, du
 	for res := range results {
 		metrics.Add(res)
 
-		body := string(res.Body) // convert response body to string
+		body := string(res.Body)
 
 		if res.Code != http.StatusOK {
 			log.Printf("[%s] ERROR: Code=%d latency=%s body=%s\n", name, res.Code, res.Latency, body)

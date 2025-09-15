@@ -16,17 +16,15 @@ import (
 	vegeta "github.com/tsenart/vegeta/v12/lib"
 )
 
-// Configuration
 const (
 	addIPFSAPIURL   = "http://127.0.0.1:5001/api/v0/add?wrap-with-directory=true&pin=true"
-	addRequestsPerS = 5                // RPS
-	addRunDuration  = 10 * time.Second // test duration
-	payloadSize     = 16 * 1024        // bytes per file (16 KB)
+	addRequestsPerS = 5 
+	addRunDuration  = 10 * time.Second
+	payloadSize     = 16 * 1024
 	cidFilePath     = "added_cids.json"
 )
 
 // LoadAddAPI performs a Vegeta load test against /api/v0/add
-// and saves resulting CIDs to added_cids.json
 func LoadAddAPI() {
 	rate := vegeta.Rate{Freq: addRequestsPerS, Per: time.Second}
 	duration := addRunDuration
@@ -82,7 +80,6 @@ func LoadAddAPI() {
 		// log.Printf("Response code=%d latency=%s bodylen=%d\n", res.Code, res.Latency, len(res.Body))
 
 		if res.Code == http.StatusOK {
-			// Parse NDJSON: multiple JSON objects per line
 			scanner := bufio.NewScanner(bytes.NewReader(res.Body))
 			for scanner.Scan() {
 				line := scanner.Bytes()
@@ -111,7 +108,6 @@ func LoadAddAPI() {
 	fmt.Printf("Throughput (bytes/sec): %.2f\n", metrics.Throughput)
 	fmt.Printf("Latency P50: %s  P95: %s  P99: %s\n", metrics.Latencies.P50, metrics.Latencies.P95, metrics.Latencies.P99)
 
-	// Save all collected CIDs to file
 	if len(cids) > 0 {
 		file, err := os.Create(cidFilePath)
 		if err != nil {
@@ -127,7 +123,6 @@ func LoadAddAPI() {
 	}
 }
 
-// randomHex returns a hex string of n bytes read from crypto/rand
 func randomHex(n int) (string, error) {
 	b := make([]byte, n)
 	if _, err := rand.Read(b); err != nil {
