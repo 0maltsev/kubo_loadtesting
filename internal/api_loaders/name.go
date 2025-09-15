@@ -13,7 +13,7 @@ import (
 	vegeta "github.com/tsenart/vegeta/v12/lib"
 )
 
-// LoadIPNSPublishAPI publishes CIDs via IPNS
+// LoadIPNSPublishAPI publishes CIDs via IPNS and measures propagation time.
 func LoadIPNSPublishAPI(kuboCfg *config.KuboNamePublishConfig, vegetaCfg *config.VegetaConfig, ipfsCfg *config.IPFSConfig) {
 	cids := loadCIDsFromFile(vegetaCfg.CIDFilePath)
 	if len(cids) == 0 {
@@ -29,16 +29,15 @@ func LoadIPNSPublishAPI(kuboCfg *config.KuboNamePublishConfig, vegetaCfg *config
 	ipnsNames := make([]string, 0, len(cids))
 	idx := 0
 
-	ipfsPublishURL := ipfsCfg.BaseURL+ipfsCfg.APIVersion+kuboCfg.APINamePublishPath
+	ipfsPublishURL := ipfsCfg.BaseURL + ipfsCfg.APIVersion + kuboCfg.APINamePublishPath
 
 	targeter := func(t *vegeta.Target) error {
 		cid := cids[idx%len(cids)]
 		key := fmt.Sprintf("key-%d", idx)
 		idx++
 
-		url := fmt.Sprintf("%s?arg=%s&key=%s&resolve=true&lifetime=1h&ttl=5m&v1compat=true&allow-offline=true", ipfsPublishURL, cid, key)
-
-		// log.Printf("[IPNS Publish] CID=%s Key=%s URL=%s", cid, key, url)
+		url := fmt.Sprintf("%s?arg=%s&key=%s&resolve=true&lifetime=1h&ttl=5m&v1compat=true&allow-offline=true",
+			ipfsPublishURL, cid, key)
 
 		*t = vegeta.Target{
 			Method: "POST",
@@ -48,7 +47,7 @@ func LoadIPNSPublishAPI(kuboCfg *config.KuboNamePublishConfig, vegetaCfg *config
 			},
 		}
 
-		time.Sleep(2 * time.Second)
+		time.Sleep(time.Duration(kuboCfg.APINamePublishSleepSec) * time.Second)
 		return nil
 	}
 
@@ -67,12 +66,14 @@ func LoadIPNSPublishAPI(kuboCfg *config.KuboNamePublishConfig, vegetaCfg *config
 			}
 			if err := json.Unmarshal(res.Body, &resp); err == nil && resp.Name != "" {
 				ipnsNames = append(ipnsNames, resp.Name)
-				// log.Printf("[IPNS Publish] SUCCESS Name=%s Value=%s", resp.Name, resp.Value)
+
+				go measureIPNSPropagation(resp.Name, ipfsCfg)
 			} else {
 				log.Printf("[IPNS Publish] WARN: could not parse response body: %s", string(res.Body))
 			}
 		} else {
-			log.Printf("[IPNS Publish] ERROR: Code=%d latency=%s bodylen=%d", res.Code, res.Latency, len(res.Body))
+			log.Printf("[IPNS Publish] ERROR: Code=%d latency=%s bodylen=%d",
+				res.Code, res.Latency, len(res.Body))
 		}
 	}
 
@@ -81,10 +82,32 @@ func LoadIPNSPublishAPI(kuboCfg *config.KuboNamePublishConfig, vegetaCfg *config
 	fmt.Printf("Requests: %d\n", metrics.Requests)
 	fmt.Printf("Success: %.2f\n", metrics.Success)
 	fmt.Printf("Throughput (bytes/sec): %.2f\n", metrics.Throughput)
-	fmt.Printf("Latency P50: %s  P95: %s  P99: %s\n", metrics.Latencies.P50, metrics.Latencies.P95, metrics.Latencies.P99)
+	fmt.Printf("Latency P50: %s  P95: %s  P99: %s\n",
+		metrics.Latencies.P50, metrics.Latencies.P95, metrics.Latencies.P99)
 
 	if len(ipnsNames) > 0 {
 		saveNamesToFile(vegetaCfg.IPNSFilePath, ipnsNames)
+	}
+}
+
+// measureIPNSPropagation repeatedly resolves an IPNS name until success or timeout.
+func measureIPNSPropagation(name string, ipfsCfg *config.IPFSConfig) {
+	start := time.Now()
+	ipfsResolveURL := ipfsCfg.BaseURL + ipfsCfg.APIVersion + "name/resolve"
+	timeout := 1 * time.Minute
+
+	for {
+		elapsed := time.Since(start)
+		resp, err := http.Post(fmt.Sprintf("%s?arg=%s", ipfsResolveURL, name), "", nil)
+		if err == nil && resp.StatusCode == http.StatusOK {
+			log.Printf("[IPNS Propagation] Name=%s propagated in %s", name, elapsed)
+			return
+		}
+		if elapsed > timeout {
+			log.Printf("[IPNS Propagation] Name=%s not resolvable after %s", name, elapsed)
+			return
+		}
+		time.Sleep(1 * time.Second)
 	}
 }
 
@@ -103,11 +126,11 @@ func ensureIPFSKeyExists(keyName string) {
 }
 
 func containsKey(listOutput, keyName string) bool {
-	return len(listOutput) > 0 && (len(listOutput) == 0 || stringContains(listOutput, keyName))
+	return stringContains(listOutput, keyName)
 }
 
 func stringContains(str, substr string) bool {
-	return len(str) >= len(substr) && (len(str) == 0 || len(substr) == 0 || indexOf(str, substr) >= 0)
+	return indexOf(str, substr) >= 0
 }
 
 func indexOf(str, substr string) int {
@@ -132,11 +155,10 @@ func LoadIPNSResolveAPI(kuboCfg *config.KuboNameResolveConfig, vegetaCfg *config
 	targeter := func(t *vegeta.Target) error {
 		name := ipnsNames[idx%len(ipnsNames)]
 		idx++
-		ipfsResolveURL := ipfsCfg.BaseURL+ipfsCfg.APIVersion+kuboCfg.APINameResolvePath
+		ipfsResolveURL := ipfsCfg.BaseURL + ipfsCfg.APIVersion + kuboCfg.APINameResolvePath
 
-		url := fmt.Sprintf("%s?arg=%s&recursive=true&nocache=true&dht-record-count=16&dht-timeout=30s", ipfsResolveURL, name)
-
-		// log.Printf("[IPNS Resolve] Name=%s URL=%s", name, url)
+		url := fmt.Sprintf("%s?arg=%s&recursive=true&nocache=true&dht-record-count=16&dht-timeout=30s",
+			ipfsResolveURL, name)
 
 		*t = vegeta.Target{
 			Method: "POST",
@@ -188,9 +210,8 @@ func runVegeta(targeter vegeta.Targeter, name string, rate vegeta.Rate, duration
 	for res := range results {
 		metrics.Add(res)
 		if res.Code != http.StatusOK {
-			log.Printf("[%s] ERROR: Code=%d latency=%s bodylen=%d", apiName, res.Code, res.Latency, len(res.Body))
-		} else {
-			// log.Printf("[%s] SUCCESS: latency=%s bodylen=%d", apiName, res.Latency, len(res.Body))
+			log.Printf("[%s] ERROR: Code=%d latency=%s bodylen=%d",
+				apiName, res.Code, res.Latency, len(res.Body))
 		}
 	}
 
@@ -199,5 +220,6 @@ func runVegeta(targeter vegeta.Targeter, name string, rate vegeta.Rate, duration
 	fmt.Printf("Requests: %d\n", metrics.Requests)
 	fmt.Printf("Success: %.2f\n", metrics.Success)
 	fmt.Printf("Throughput (bytes/sec): %.2f\n", metrics.Throughput)
-	fmt.Printf("Latency P50: %s  P95: %s  P99: %s\n", metrics.Latencies.P50, metrics.Latencies.P95, metrics.Latencies.P99)
+	fmt.Printf("Latency P50: %s  P95: %s  P99: %s\n",
+		metrics.Latencies.P50, metrics.Latencies.P95, metrics.Latencies.P99)
 }
