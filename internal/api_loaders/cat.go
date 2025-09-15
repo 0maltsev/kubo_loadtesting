@@ -3,6 +3,7 @@ package apiloaders
 import (
 	"encoding/json"
 	"fmt"
+	"kubo_loadtesting/config"
 	"log"
 	"net/http"
 	"os"
@@ -11,15 +12,9 @@ import (
 	vegeta "github.com/tsenart/vegeta/v12/lib"
 )
 
-const (
-	catIPFSAPIURL   = "http://127.0.0.1:5001/api/v0/cat"
-	catRequestsPerS = 5
-	catRunDuration  = 10 * time.Second
-)
-
 // LoadCatAPI performs a load test against /api/v0/cat using CIDs from added_cids.json
-func LoadCatAPI() {
-	file, err := os.Open(cidFilePath)
+func LoadCatAPI(kuboCfg *config.KuboCatConfig, vegetaCfg *config.VegetaConfig, ipfsCfg *config.IPFSConfig) {
+	file, err := os.Open(vegetaCfg.CIDFilePath)
 	if err != nil {
 		log.Fatalf("could not open CID file: %v", err)
 	}
@@ -30,8 +25,8 @@ func LoadCatAPI() {
 		log.Fatalf("could not decode CID file: %v", err)
 	}
 
-	rate := vegeta.Rate{Freq: catRequestsPerS, Per: time.Second}
-	duration := catRunDuration
+	rate := vegeta.Rate{Freq: kuboCfg.APICatRPS, Per: time.Second}
+	catIPFSAPIURL := ipfsCfg.BaseURL+ipfsCfg.APIVersion+kuboCfg.APICatPath 
 
 	targeter := func(t *vegeta.Target) error {
 		if len(testCatCIDs) == 0 {
@@ -52,9 +47,10 @@ func LoadCatAPI() {
 
 	attacker := vegeta.NewAttacker()
 	var metrics vegeta.Metrics
+	duration := time.Duration(kuboCfg.APICatDurationSec) * time.Second
 
-	fmt.Printf("Starting /api/v0/cat attack: %d RPS for %s\n", catRequestsPerS, duration)
-	results := attacker.Attack(targeter, rate, duration, "ipfs-cat-load")
+	fmt.Printf("Starting /api/v0/cat attack: %d RPS for %d\n", kuboCfg.APICatRPS, kuboCfg.APICatDurationSec)
+	results := attacker.Attack(targeter, rate, duration, kuboCfg.APICatTestName)
 
 	for res := range results {
 		metrics.Add(res)

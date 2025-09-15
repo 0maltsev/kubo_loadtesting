@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"kubo_loadtesting/config"
 	"log"
 	"mime/multipart"
 	"net/http"
@@ -16,21 +17,11 @@ import (
 	vegeta "github.com/tsenart/vegeta/v12/lib"
 )
 
-const (
-	addIPFSAPIURL   = "http://127.0.0.1:5001/api/v0/add?wrap-with-directory=true&pin=true"
-	addRequestsPerS = 5 
-	addRunDuration  = 10 * time.Second
-	payloadSize     = 16 * 1024
-	cidFilePath     = "added_cids.json"
-)
-
 // LoadAddAPI performs a Vegeta load test against /api/v0/add
-func LoadAddAPI() {
-	rate := vegeta.Rate{Freq: addRequestsPerS, Per: time.Second}
-	duration := addRunDuration
+func LoadAddAPI(kuboCfg *config.KuboAddConfig, vegetaCfg *config.VegetaConfig, ipfsCfg *config.IPFSConfig) {
+	rate := vegeta.Rate{Freq: kuboCfg.APIAddRPS, Per: time.Second}
 	cids := make([]string, 0)
 
-	// targeter generates a unique multipart POST request each time
 	targeter := func(t *vegeta.Target) error {
 		var buf bytes.Buffer
 		writer := multipart.NewWriter(&buf)
@@ -46,7 +37,7 @@ func LoadAddAPI() {
 			return fmt.Errorf("create form file: %w", err)
 		}
 
-		content := make([]byte, payloadSize)
+		content := make([]byte, kuboCfg.APIAddPayloadSize)
 		if _, err := rand.Read(content); err != nil {
 			return fmt.Errorf("crypto/rand read: %w", err)
 		}
@@ -59,6 +50,8 @@ func LoadAddAPI() {
 			return fmt.Errorf("close writer: %w", err)
 		}
 
+		addIPFSAPIURL := ipfsCfg.BaseURL+ipfsCfg.APIVersion+kuboCfg.APIAddPath 
+		
 		*t = vegeta.Target{
 			Method: "POST",
 			URL:    addIPFSAPIURL,
@@ -71,7 +64,8 @@ func LoadAddAPI() {
 	}
 
 	attacker := vegeta.NewAttacker()
-	results := attacker.Attack(targeter, rate, duration, "ipfs-add-load")
+	duration := time.Duration(kuboCfg.APIAddDurationSec) * time.Second
+	results := attacker.Attack(targeter, rate, duration, kuboCfg.APIAddTestName)
 	var metrics vegeta.Metrics
 
 	for res := range results {
@@ -109,15 +103,15 @@ func LoadAddAPI() {
 	fmt.Printf("Latency P50: %s  P95: %s  P99: %s\n", metrics.Latencies.P50, metrics.Latencies.P95, metrics.Latencies.P99)
 
 	if len(cids) > 0 {
-		file, err := os.Create(cidFilePath)
+		file, err := os.Create(vegetaCfg.CIDFilePath)
 		if err != nil {
-			log.Fatalf("could not create %s: %v", cidFilePath, err)
+			log.Fatalf("could not create %s: %v", vegetaCfg.CIDFilePath, err)
 		}
 		defer file.Close()
 		if err := json.NewEncoder(file).Encode(cids); err != nil {
 			log.Fatalf("could not write CIDs to file: %v", err)
 		}
-		fmt.Printf("Saved %d CIDs to %s\n", len(cids), cidFilePath)
+		fmt.Printf("Saved %d CIDs to %s\n", len(cids), vegetaCfg.CIDFilePath)
 	} else {
 		fmt.Println("No CIDs saved")
 	}

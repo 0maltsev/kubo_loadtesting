@@ -3,6 +3,7 @@ package apiloaders
 import (
 	"encoding/json"
 	"fmt"
+	"kubo_loadtesting/config"
 	"log"
 	"net/http"
 	"os"
@@ -12,17 +13,9 @@ import (
 	vegeta "github.com/tsenart/vegeta/v12/lib"
 )
 
-const (
-	ipfsPublishURL   = "http://127.0.0.1:5001/api/v0/name/publish"
-	ipfsResolveURL   = "http://127.0.0.1:5001/api/v0/name/resolve"
-	nameRequestsPerS = 1
-	nameRunDuration  = 30 * time.Second
-	ipnsFilePath     = "published_ipns.json"
-)
-
 // LoadIPNSPublishAPI publishes CIDs via IPNS
-func LoadIPNSPublishAPI() {
-	cids := loadCIDsFromFile()
+func LoadIPNSPublishAPI(kuboCfg *config.KuboNamePublishConfig, vegetaCfg *config.VegetaConfig, ipfsCfg *config.IPFSConfig) {
+	cids := loadCIDsFromFile(vegetaCfg.CIDFilePath)
 	if len(cids) == 0 {
 		log.Fatal("No CIDs found for IPNS publish")
 	}
@@ -32,10 +25,11 @@ func LoadIPNSPublishAPI() {
 		ensureIPFSKeyExists(keyName)
 	}
 
-	rate := vegeta.Rate{Freq: nameRequestsPerS, Per: time.Second}
-	duration := nameRunDuration
+	rate := vegeta.Rate{Freq: kuboCfg.APINamePublishRPS, Per: time.Second}
 	ipnsNames := make([]string, 0, len(cids))
 	idx := 0
+
+	ipfsPublishURL := ipfsCfg.BaseURL+ipfsCfg.APIVersion+kuboCfg.APINamePublishPath
 
 	targeter := func(t *vegeta.Target) error {
 		cid := cids[idx%len(cids)]
@@ -59,7 +53,8 @@ func LoadIPNSPublishAPI() {
 	}
 
 	attacker := vegeta.NewAttacker(vegeta.Timeout(60 * time.Second))
-	results := attacker.Attack(targeter, rate, duration, "ipfs-ipns-publish-load")
+	duration := time.Duration(kuboCfg.APINamePublishDurationSec) * time.Second
+	results := attacker.Attack(targeter, rate, duration, kuboCfg.APINamePublishTestName)
 
 	var metrics vegeta.Metrics
 	for res := range results {
@@ -89,7 +84,7 @@ func LoadIPNSPublishAPI() {
 	fmt.Printf("Latency P50: %s  P95: %s  P99: %s\n", metrics.Latencies.P50, metrics.Latencies.P95, metrics.Latencies.P99)
 
 	if len(ipnsNames) > 0 {
-		saveNamesToFile(ipnsFilePath, ipnsNames)
+		saveNamesToFile(vegetaCfg.IPNSFilePath, ipnsNames)
 	}
 }
 
@@ -125,19 +120,19 @@ func indexOf(str, substr string) int {
 }
 
 // LoadIPNSResolveAPI performs load testing against /name/resolve
-func LoadIPNSResolveAPI() {
-	ipnsNames := loadNamesFromFile(ipnsFilePath)
+func LoadIPNSResolveAPI(kuboCfg *config.KuboNameResolveConfig, vegetaCfg *config.VegetaConfig, ipfsCfg *config.IPFSConfig) {
+	ipnsNames := loadNamesFromFile(vegetaCfg.IPNSFilePath)
 	if len(ipnsNames) == 0 {
 		log.Fatal("No IPNS names found for resolve")
 	}
 
-	rate := vegeta.Rate{Freq: nameRequestsPerS, Per: time.Second}
-	duration := nameRunDuration
+	rate := vegeta.Rate{Freq: kuboCfg.APINameResolveRPS, Per: time.Second}
 	idx := 0
 
 	targeter := func(t *vegeta.Target) error {
 		name := ipnsNames[idx%len(ipnsNames)]
 		idx++
+		ipfsResolveURL := ipfsCfg.BaseURL+ipfsCfg.APIVersion+kuboCfg.APINameResolvePath
 
 		url := fmt.Sprintf("%s?arg=%s&recursive=true&nocache=true&dht-record-count=16&dht-timeout=30s", ipfsResolveURL, name)
 
@@ -153,7 +148,8 @@ func LoadIPNSResolveAPI() {
 		return nil
 	}
 
-	runVegeta(targeter, "ipfs-ipns-resolve-load", rate, duration, "/api/v0/name/resolve")
+	duration := time.Duration(kuboCfg.APINameResolveDurationSec) * time.Second
+	runVegeta(targeter, kuboCfg.APINameResolveTestName, rate, duration, "/api/v0/name/resolve")
 }
 
 func loadNamesFromFile(path string) []string {

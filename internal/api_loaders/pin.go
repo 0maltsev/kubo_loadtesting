@@ -3,6 +3,7 @@ package apiloaders
 import (
 	"encoding/json"
 	"fmt"
+	"kubo_loadtesting/config"
 	"log"
 	"net/http"
 	"os"
@@ -12,27 +13,20 @@ import (
 	vegeta "github.com/tsenart/vegeta/v12/lib"
 )
 
-const (
-	ipfsPinURL      = "http://127.0.0.1:5001/api/v0/pin/add"
-	ipfsUnpinURL    = "http://127.0.0.1:5001/api/v0/pin/rm"
-	pinRequestsPerS = 5
-	pinRunDuration  = 10 * time.Second
-)
-
 // LoadPinAddAPI performs a Vegeta load test against /api/v0/pin/add using CIDs from file
-func LoadPinAddAPI() {
-	cids := loadCIDsFromFile()
+func LoadPinAddAPI(kuboCfg *config.KuboPinAddConfig, vegetaCfg *config.VegetaConfig, ipfsCfg *config.IPFSConfig) {
+	cids := loadCIDsFromFile(vegetaCfg.CIDFilePath)
 	if len(cids) == 0 {
 		log.Fatal("No CIDs found for pinning")
 	}
 
 	var idx uint64
-	rate := vegeta.Rate{Freq: pinRequestsPerS, Per: time.Second}
-	duration := pinRunDuration
+	rate := vegeta.Rate{Freq: kuboCfg.APIPinAddRPS, Per: time.Second}
+	ipfsPinAddURL := ipfsCfg.BaseURL+ipfsCfg.APIVersion+kuboCfg.APIPinAddPath 
 
 	targeter := func(t *vegeta.Target) error {
 		cid := cids[atomic.AddUint64(&idx, 1)%uint64(len(cids))]
-		url := fmt.Sprintf("%s?arg=%s&recursive=true", ipfsPinURL, cid)
+		url := fmt.Sprintf("%s?arg=%s&recursive=true", ipfsPinAddURL, cid)
 
 		*t = vegeta.Target{
 			Method: "POST",
@@ -44,24 +38,25 @@ func LoadPinAddAPI() {
 		return nil
 	}
 
+	duration := time.Duration(kuboCfg.APIPinAddDurationSec) * time.Second
 	runVegetaAttack("pin/add", targeter, rate, duration)
 }
 
 // LoadPinRmAPI performs a Vegeta load test against /api/v0/pin/rm using CIDs from file
-func LoadPinRmAPI() {
-	cids := loadCIDsFromFile()
+func LoadPinRmAPI(kuboCfg *config.KuboPinRmConfig, vegetaCfg *config.VegetaConfig, ipfsCfg *config.IPFSConfig) {
+	cids := loadCIDsFromFile(vegetaCfg.CIDFilePath)
 	if len(cids) == 0 {
 		log.Fatal("No CIDs found for unpinning")
 	}
 	time.Sleep(2 * time.Second)
 
 	var idx uint64
-	rate := vegeta.Rate{Freq: pinRequestsPerS, Per: time.Second}
-	duration := pinRunDuration
+	rate := vegeta.Rate{Freq: kuboCfg.APIPinRmRPS, Per: time.Second}
+	ipfsPinRmURL := ipfsCfg.BaseURL+ipfsCfg.APIVersion+kuboCfg.APIPinRmPath 
 
 	targeter := func(t *vegeta.Target) error {
 		cid := cids[atomic.AddUint64(&idx, 1)%uint64(len(cids))]
-		url := fmt.Sprintf("%s?arg=%s&recursive=true", ipfsUnpinURL, cid)
+		url := fmt.Sprintf("%s?arg=%s&recursive=true", ipfsPinRmURL, cid)
 
 		// log.Printf("Attempting to unpin CID: %s", cid)
 
@@ -75,10 +70,11 @@ func LoadPinRmAPI() {
 		return nil
 	}
 
+	duration := time.Duration(kuboCfg.APIPinRmDurationSec) * time.Second
 	runVegetaAttack("pin/rm", targeter, rate, duration)
 }
 
-func loadCIDsFromFile() []string {
+func loadCIDsFromFile(cidFilePath string) []string {
 	file, err := os.Open(cidFilePath)
 	if err != nil {
 		log.Fatalf("could not open CID file: %v", err)
