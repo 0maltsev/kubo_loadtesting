@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"os/exec"
 	"sync/atomic"
 	"time"
 
@@ -22,7 +23,7 @@ func LoadPinAddAPI(kuboCfg *config.KuboPinAddConfig, vegetaCfg *config.VegetaCon
 
 	var idx uint64
 	rate := vegeta.Rate{Freq: kuboCfg.APIPinAddRPS, Per: time.Second}
-	ipfsPinAddURL := ipfsCfg.BaseURL+ipfsCfg.APIVersion+kuboCfg.APIPinAddPath 
+	ipfsPinAddURL := ipfsCfg.BaseURL + ipfsCfg.APIVersion + kuboCfg.APIPinAddPath
 
 	targeter := func(t *vegeta.Target) error {
 		cid := cids[atomic.AddUint64(&idx, 1)%uint64(len(cids))]
@@ -48,17 +49,15 @@ func LoadPinRmAPI(kuboCfg *config.KuboPinRmConfig, vegetaCfg *config.VegetaConfi
 	if len(cids) == 0 {
 		log.Fatal("No CIDs found for unpinning")
 	}
-	time.Sleep(2 * time.Second)
+	time.Sleep(time.Duration(kuboCfg.APIPinRmSleepSec) * time.Second)
 
 	var idx uint64
 	rate := vegeta.Rate{Freq: kuboCfg.APIPinRmRPS, Per: time.Second}
-	ipfsPinRmURL := ipfsCfg.BaseURL+ipfsCfg.APIVersion+kuboCfg.APIPinRmPath 
+	ipfsPinRmURL := ipfsCfg.BaseURL + ipfsCfg.APIVersion + kuboCfg.APIPinRmPath
 
 	targeter := func(t *vegeta.Target) error {
 		cid := cids[atomic.AddUint64(&idx, 1)%uint64(len(cids))]
 		url := fmt.Sprintf("%s?arg=%s&recursive=true", ipfsPinRmURL, cid)
-
-		// log.Printf("Attempting to unpin CID: %s", cid)
 
 		*t = vegeta.Target{
 			Method: "POST",
@@ -95,15 +94,29 @@ func runVegetaAttack(name string, targeter vegeta.Targeter, rate vegeta.Rate, du
 	fmt.Printf("Starting /api/v0/%s attack: %d RPS for %s\n", name, rate.Freq, duration)
 	results := attacker.Attack(targeter, rate, duration, fmt.Sprintf("ipfs-%s-load", name))
 
+	// ensure output directory exists
+	outputDir := fmt.Sprintf("results_%s", sanitizeName(name))
+	if err := os.MkdirAll(outputDir, 0755); err != nil {
+		log.Fatalf("failed to create output directory %s: %v", outputDir, err)
+	}
+
+	// save raw results
+	resultFile := fmt.Sprintf("%s/results.bin", outputDir)
+	outFile, err := os.Create(resultFile)
+	if err != nil {
+		log.Fatalf("failed to create results file: %v", err)
+	}
+	defer outFile.Close()
+	enc := vegeta.NewEncoder(outFile)
+
 	for res := range results {
 		metrics.Add(res)
-
-		body := string(res.Body)
+		if err := enc.Encode(res); err != nil {
+			log.Printf("failed to encode result: %v", err)
+		}
 
 		if res.Code != http.StatusOK {
-			log.Printf("[%s] ERROR: Code=%d latency=%s body=%s\n", name, res.Code, res.Latency, body)
-		} else {
-			// log.Printf("[%s] SUCCESS: latency=%s body=%s\n", name, res.Latency, body)
+			log.Printf("[%s] ERROR: Code=%d latency=%s bodylen=%d\n", name, res.Code, res.Latency, len(res.Body))
 		}
 	}
 
@@ -114,4 +127,32 @@ func runVegetaAttack(name string, targeter vegeta.Targeter, rate vegeta.Rate, du
 	fmt.Printf("Success: %.2f\n", metrics.Success)
 	fmt.Printf("Throughput (bytes/sec): %.2f\n", metrics.Throughput)
 	fmt.Printf("Latency P50: %s  P95: %s  P99: %s\n", metrics.Latencies.P50, metrics.Latencies.P95, metrics.Latencies.P99)
+
+	// save metrics JSON
+	metricsFile := fmt.Sprintf("%s/metrics.json", outputDir)
+	mf, err := os.Create(metricsFile)
+	if err == nil {
+		json.NewEncoder(mf).Encode(metrics)
+		mf.Close()
+		fmt.Printf("Saved metrics to %s\n", metricsFile)
+	}
+
+	// generate HTML plot
+	plotFile := fmt.Sprintf("%s/plot.html", outputDir)
+	cmd := exec.Command("vegeta", "plot", resultFile)
+	htmlOut, err := os.Create(plotFile)
+	if err == nil {
+		defer htmlOut.Close()
+		cmd.Stdout = htmlOut
+		if err := cmd.Run(); err != nil {
+			log.Printf("failed to generate plot for %s: %v", name, err)
+		} else {
+			fmt.Printf("Generated Vegeta plot: %s\n", plotFile)
+		}
+	}
+}
+
+
+func sanitizeName(name string) string {
+	return name
 }

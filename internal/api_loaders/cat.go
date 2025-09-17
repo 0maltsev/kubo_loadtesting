@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"time"
+	"os/exec"
 
 	vegeta "github.com/tsenart/vegeta/v12/lib"
 )
@@ -26,7 +27,7 @@ func LoadCatAPI(kuboCfg *config.KuboCatConfig, vegetaCfg *config.VegetaConfig, i
 	}
 
 	rate := vegeta.Rate{Freq: kuboCfg.APICatRPS, Per: time.Second}
-	catIPFSAPIURL := ipfsCfg.BaseURL+ipfsCfg.APIVersion+kuboCfg.APICatPath 
+	catIPFSAPIURL := ipfsCfg.BaseURL + ipfsCfg.APIVersion + kuboCfg.APICatPath
 
 	targeter := func(t *vegeta.Target) error {
 		if len(testCatCIDs) == 0 {
@@ -49,11 +50,18 @@ func LoadCatAPI(kuboCfg *config.KuboCatConfig, vegetaCfg *config.VegetaConfig, i
 	var metrics vegeta.Metrics
 	duration := time.Duration(kuboCfg.APICatDurationSec) * time.Second
 
-	fmt.Printf("Starting /api/v0/cat attack: %d RPS for %d\n", kuboCfg.APICatRPS, kuboCfg.APICatDurationSec)
+	fmt.Printf("Starting /api/v0/cat attack: %d RPS for %d seconds\n", kuboCfg.APICatRPS, kuboCfg.APICatDurationSec)
 	results := attacker.Attack(targeter, rate, duration, kuboCfg.APICatTestName)
+
+	// Save raw results to a file
+	resultFile := "results_cat.bin"
+	outFile, _ := os.Create(resultFile)
+	defer outFile.Close()
+	enc := vegeta.NewEncoder(outFile)
 
 	for res := range results {
 		metrics.Add(res)
+		enc.Encode(res)
 		if res.Code != http.StatusOK {
 			log.Printf("non-200: %d latency=%s bodylen=%d\n", res.Code, res.Latency, len(res.Body))
 		}
@@ -65,4 +73,20 @@ func LoadCatAPI(kuboCfg *config.KuboCatConfig, vegetaCfg *config.VegetaConfig, i
 	fmt.Printf("Success: %.2f\n", metrics.Success)
 	fmt.Printf("Throughput (bytes/sec): %.2f\n", metrics.Throughput)
 	fmt.Printf("Latency P50: %s  P95: %s  P99: %s\n", metrics.Latencies.P50, metrics.Latencies.P95, metrics.Latencies.P99)
+
+	// Save metrics JSON
+	mf, _ := os.Create("metrics_cat.json")
+	json.NewEncoder(mf).Encode(metrics)
+	mf.Close()
+
+	// Generate interactive Vegeta plot
+	plotFile := "plot_cat.html"
+	cmd := exec.Command("vegeta", "plot", resultFile)
+	htmlOut, _ := os.Create(plotFile)
+	cmd.Stdout = htmlOut
+	if err := cmd.Run(); err != nil {
+		log.Printf("failed to generate plot for cat: %v", err)
+	}
+	htmlOut.Close()
+	fmt.Printf("Generated Vegeta plot: %s\n", plotFile)
 }

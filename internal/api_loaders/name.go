@@ -55,9 +55,15 @@ func LoadIPNSPublishAPI(kuboCfg *config.KuboNamePublishConfig, vegetaCfg *config
 	duration := time.Duration(kuboCfg.APINamePublishDurationSec) * time.Second
 	results := attacker.Attack(targeter, rate, duration, kuboCfg.APINamePublishTestName)
 
+	resultFile := "results_ipns_publish.bin"
+	outFile, _ := os.Create(resultFile)
+	defer outFile.Close()
+	enc := vegeta.NewEncoder(outFile)
+
 	var metrics vegeta.Metrics
 	for res := range results {
 		metrics.Add(res)
+		enc.Encode(res)
 
 		if res.Code == http.StatusOK {
 			var resp struct {
@@ -66,7 +72,6 @@ func LoadIPNSPublishAPI(kuboCfg *config.KuboNamePublishConfig, vegetaCfg *config
 			}
 			if err := json.Unmarshal(res.Body, &resp); err == nil && resp.Name != "" {
 				ipnsNames = append(ipnsNames, resp.Name)
-
 				go measureIPNSPropagation(resp.Name, ipfsCfg)
 			} else {
 				log.Printf("[IPNS Publish] WARN: could not parse response body: %s", string(res.Body))
@@ -84,6 +89,22 @@ func LoadIPNSPublishAPI(kuboCfg *config.KuboNamePublishConfig, vegetaCfg *config
 	fmt.Printf("Throughput (bytes/sec): %.2f\n", metrics.Throughput)
 	fmt.Printf("Latency P50: %s  P95: %s  P99: %s\n",
 		metrics.Latencies.P50, metrics.Latencies.P95, metrics.Latencies.P99)
+
+	// Save metrics JSON
+	mf, _ := os.Create("metrics_ipns_publish.json")
+	json.NewEncoder(mf).Encode(metrics)
+	mf.Close()
+
+	// Generate Vegeta plot
+	plotFile := "plot_ipns_publish.html"
+	cmd := exec.Command("vegeta", "plot", resultFile)
+	htmlOut, _ := os.Create(plotFile)
+	cmd.Stdout = htmlOut
+	if err := cmd.Run(); err != nil {
+		log.Printf("failed to generate plot for publish: %v", err)
+	}
+	htmlOut.Close()
+	fmt.Printf("Generated Vegeta plot: %s\n", plotFile)
 
 	if len(ipnsNames) > 0 {
 		saveNamesToFile(vegetaCfg.IPNSFilePath, ipnsNames)
@@ -204,11 +225,17 @@ func runVegeta(targeter vegeta.Targeter, name string, rate vegeta.Rate, duration
 	attacker := vegeta.NewAttacker(vegeta.Timeout(30 * time.Second))
 	var metrics vegeta.Metrics
 
+	resultFile := "results_ipns_resolve.bin"
+	outFile, _ := os.Create(resultFile)
+	defer outFile.Close()
+	enc := vegeta.NewEncoder(outFile)
+
 	fmt.Printf("Starting %s attack: %d RPS for %s\n", apiName, rate.Freq, duration)
 	results := attacker.Attack(targeter, rate, duration, name)
 
 	for res := range results {
 		metrics.Add(res)
+		enc.Encode(res)
 		if res.Code != http.StatusOK {
 			log.Printf("[%s] ERROR: Code=%d latency=%s bodylen=%d",
 				apiName, res.Code, res.Latency, len(res.Body))
@@ -222,4 +249,20 @@ func runVegeta(targeter vegeta.Targeter, name string, rate vegeta.Rate, duration
 	fmt.Printf("Throughput (bytes/sec): %.2f\n", metrics.Throughput)
 	fmt.Printf("Latency P50: %s  P95: %s  P99: %s\n",
 		metrics.Latencies.P50, metrics.Latencies.P95, metrics.Latencies.P99)
+
+	// Save metrics JSON
+	mf, _ := os.Create("metrics_ipns_resolve.json")
+	json.NewEncoder(mf).Encode(metrics)
+	mf.Close()
+
+	// Generate Vegeta plot
+	plotFile := "plot_ipns_resolve.html"
+	cmd := exec.Command("vegeta", "plot", resultFile)
+	htmlOut, _ := os.Create(plotFile)
+	cmd.Stdout = htmlOut
+	if err := cmd.Run(); err != nil {
+		log.Printf("failed to generate plot for resolve: %v", err)
+	}
+	htmlOut.Close()
+	fmt.Printf("Generated Vegeta plot: %s\n", plotFile)
 }

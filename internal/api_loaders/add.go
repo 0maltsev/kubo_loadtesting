@@ -12,6 +12,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"os"
+	"os/exec"
 	"time"
 
 	vegeta "github.com/tsenart/vegeta/v12/lib"
@@ -50,8 +51,8 @@ func LoadAddAPI(kuboCfg *config.KuboAddConfig, vegetaCfg *config.VegetaConfig, i
 			return fmt.Errorf("close writer: %w", err)
 		}
 
-		addIPFSAPIURL := ipfsCfg.BaseURL+ipfsCfg.APIVersion+kuboCfg.APIAddPath 
-		
+		addIPFSAPIURL := ipfsCfg.BaseURL + ipfsCfg.APIVersion + kuboCfg.APIAddPath
+
 		*t = vegeta.Target{
 			Method: "POST",
 			URL:    addIPFSAPIURL,
@@ -68,10 +69,14 @@ func LoadAddAPI(kuboCfg *config.KuboAddConfig, vegetaCfg *config.VegetaConfig, i
 	results := attacker.Attack(targeter, rate, duration, kuboCfg.APIAddTestName)
 	var metrics vegeta.Metrics
 
+	// Save raw results for plotting
+	resultFile, _ := os.Create("results_add.bin")
+	defer resultFile.Close()
+	encoder := vegeta.NewEncoder(resultFile)
+
 	for res := range results {
 		metrics.Add(res)
-
-		// log.Printf("Response code=%d latency=%s bodylen=%d\n", res.Code, res.Latency, len(res.Body))
+		encoder.Encode(res)
 
 		if res.Code == http.StatusOK {
 			scanner := bufio.NewScanner(bytes.NewReader(res.Body))
@@ -92,6 +97,8 @@ func LoadAddAPI(kuboCfg *config.KuboAddConfig, vegetaCfg *config.VegetaConfig, i
 			if err := scanner.Err(); err != nil {
 				log.Printf("Error reading response: %v", err)
 			}
+		} else {
+			log.Printf("non-200 response code=%d latency=%s bodylen=%d", res.Code, res.Latency, len(res.Body))
 		}
 	}
 
@@ -102,6 +109,23 @@ func LoadAddAPI(kuboCfg *config.KuboAddConfig, vegetaCfg *config.VegetaConfig, i
 	fmt.Printf("Throughput (bytes/sec): %.2f\n", metrics.Throughput)
 	fmt.Printf("Latency P50: %s  P95: %s  P99: %s\n", metrics.Latencies.P50, metrics.Latencies.P95, metrics.Latencies.P99)
 
+	// Save metrics JSON
+	mf, _ := os.Create("metrics_add.json")
+	json.NewEncoder(mf).Encode(metrics)
+	mf.Close()
+
+	// Generate Vegeta plot
+	plotFile := "plot_add.html"
+	cmd := exec.Command("vegeta", "plot", "results_add.bin")
+	htmlOut, _ := os.Create(plotFile)
+	cmd.Stdout = htmlOut
+	if err := cmd.Run(); err != nil {
+		log.Printf("failed to generate plot: %v", err)
+	}
+	htmlOut.Close()
+	fmt.Printf("Generated Vegeta plot: %s\n", plotFile)
+
+	// Save CIDs
 	if len(cids) > 0 {
 		file, err := os.Create(vegetaCfg.CIDFilePath)
 		if err != nil {
