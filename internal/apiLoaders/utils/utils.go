@@ -50,7 +50,6 @@ func GenerateVegetaPlot(filename string, resultsDir string) {
 
 
 func StrdioTestingResults(metrics vegeta.Metrics, apiName string) {
-	fmt.Printf("\n---+ %s+ ---\n", apiName)
 	fmt.Printf("Requests: %d\n", metrics.Requests)
 	fmt.Printf("Success: %.2f\n", metrics.Success)
 	fmt.Printf("Throughput (bytes/sec): %.2f\n", metrics.Throughput)
