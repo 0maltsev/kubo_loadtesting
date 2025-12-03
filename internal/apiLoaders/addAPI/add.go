@@ -1,51 +1,40 @@
 package apiloaders
 
 import (
-	"bytes"
-	"kubo_loadtesting/config"
-	"kubo_loadtesting/internal/apiLoaders/utils"
-	"mime/multipart"
-	"net/http"
-	"time"
+    "bytes"
+    "kubo_loadtesting/config"
+    "kubo_loadtesting/internal/apiLoaders/utils"
+    "mime/multipart"
+    "net/http"
+    "time"
 
-	vegeta "github.com/tsenart/vegeta/v12/lib"
+    vegeta "github.com/tsenart/vegeta/v12/lib"
 )
 
-// Vegeta load test against /api/v0/add
-func LoadAddAPI(kuboCfg *config.KuboAddConfig, vegetaCfg *config.VegetaConfig, ipfsCfg *config.IPFSConfig) {
-	rate := vegeta.Rate{Freq: kuboCfg.APIAddRPS, Per: time.Second}
-	cids := make([]string, 0)
+func LoadAddAPI(cfg *config.KuboAddConfig, vcfg *config.VegetaConfig, ipfs *config.IPFSConfig) {
+    rate := vegeta.Rate{Freq: cfg.APIAddRPS, Per: time.Second}
+    cids := make([]string, 0)
 
-	targeter := func(t *vegeta.Target) error {
-		var buf bytes.Buffer
-		writer := multipart.NewWriter(&buf)
-		writeData(kuboCfg.APIAddPayloadSize, writer)
+    apiURL := utils.CreateIpfsApiUrl(ipfs.BaseURL, ipfs.APIVersion, cfg.APIAddPath)
 
-		addIpfsApiUrl := utils.CreateIpfsApiUrl(ipfsCfg.BaseURL, ipfsCfg.APIVersion, kuboCfg.APIAddPath)
+    targeter := func(t *vegeta.Target) error {
+        var buf bytes.Buffer
+        writer := multipart.NewWriter(&buf)
 
-		*t = vegeta.Target{
-			Method: "POST",
-			URL:    addIpfsApiUrl,
-			Body:   buf.Bytes(),
-			Header: http.Header{
-				"Content-Type": []string{writer.FormDataContentType()},
-			},
-		}
-		return nil
-	}
+        utils.WriteRandomMultipartFile(writer, cfg.APIAddPayloadSize)
 
-	attacker := vegeta.NewAttacker()
-	duration := time.Duration(kuboCfg.APIAddDurationSec) * time.Second
-	results := attacker.Attack(targeter, rate, duration, kuboCfg.APIAddTestName)
-	var metrics vegeta.Metrics
+        *t = vegeta.Target{
+            Method: "POST",
+            URL:    apiURL,
+            Body:   buf.Bytes(),
+            Header: http.Header{"Content-Type": []string{writer.FormDataContentType()}},
+        }
+        return nil
+    }
 
-	saveRawResultsForPlotting(cids, metrics, results)
-	metrics.Close()
-	// TODO вынести в енвы
-	utils.StrdioTestingResults(metrics, "/api/v0/add")
-	// TODO вынести в енвы
-	utils.SaveMetricsToJSON(metrics, "metrics_add")
-	// TODO вынести в енвы
-	utils.GenerateVegetaPlot("plot_add")
-	saveCIDs(cids, vegetaCfg.CIDFilePath)
+    duration := time.Duration(cfg.APIAddDurationSec) * time.Second
+
+    utils.RunVegetaAttack("add", targeter, rate, duration, nil)
+
+    utils.SaveCIDs(vcfg.CIDFilePath, cids)
 }

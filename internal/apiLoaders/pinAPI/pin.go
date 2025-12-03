@@ -1,72 +1,58 @@
-package apiloaders
+package pin_apiloaders
 
 import (
-	"fmt"
-	"kubo_loadtesting/config"
-	"kubo_loadtesting/internal/apiLoaders/utils"
-	"log"
-	"net/http"
-	"sync/atomic"
-	"time"
+    "fmt"
+    "kubo_loadtesting/config"
+    "kubo_loadtesting/internal/apiLoaders/utils"
+    "net/http"
+    "sync/atomic"
+    "time"
 
-	vegeta "github.com/tsenart/vegeta/v12/lib"
+    vegeta "github.com/tsenart/vegeta/v12/lib"
 )
 
-// Vegeta load test against /api/v0/pin/add
-func LoadPinAddAPI(kuboCfg *config.KuboPinAddConfig, vegetaCfg *config.VegetaConfig, ipfsCfg *config.IPFSConfig) {
-	cids := loadCIDsFromFile(vegetaCfg.CIDFilePath)
-	if len(cids) == 0 {
-		log.Fatal("No CIDs found for pinning")
-	}
+func LoadPinAddAPI(cfg *config.KuboPinAddConfig, vcfg *config.VegetaConfig, ipfs *config.IPFSConfig) {
+    cids := utils.LoadCIDs(vcfg.CIDFilePath)
 
-	var idx uint64
-	rate := vegeta.Rate{Freq: kuboCfg.APIPinAddRPS, Per: time.Second}
-	ipfsPinAddURL := utils.CreateIpfsApiUrl(ipfsCfg.BaseURL, ipfsCfg.APIVersion, kuboCfg.APIPinAddPath)
+    var idx uint64
+    urlBase := utils.CreateIpfsApiUrl(ipfs.BaseURL, ipfs.APIVersion, cfg.APIPinAddPath)
 
-	targeter := func(t *vegeta.Target) error {
-		cid := cids[atomic.AddUint64(&idx, 1)%uint64(len(cids))]
-		url := fmt.Sprintf("%s?arg=%s&recursive=true", ipfsPinAddURL, cid)
+    target := func(t *vegeta.Target) error {
+        cid := cids[atomic.AddUint64(&idx, 1)%uint64(len(cids))]
+        *t = vegeta.Target{
+            Method: "POST",
+            URL:    fmt.Sprintf("%s?arg=%s&recursive=true", urlBase, cid),
+            Header: http.Header{"Content-Type": {"application/x-www-form-urlencoded"}},
+        }
+        return nil
+    }
 
-		*t = vegeta.Target{
-			Method: "POST",
-			URL:    url,
-			Header: http.Header{
-				"Content-Type": []string{"application/x-www-form-urlencoded"},
-			},
-		}
-		return nil
-	}
+    rate := vegeta.Rate{Freq: cfg.APIPinAddRPS, Per: time.Second}
+    duration := time.Duration(cfg.APIPinAddDurationSec) * time.Second
 
-	duration := time.Duration(kuboCfg.APIPinAddDurationSec) * time.Second
-	runVegetaAttack("pin/add", targeter, rate, duration)
+    utils.RunVegetaAttack("pin/add", target, rate, duration, nil)
 }
 
-// Vegeta load test against /api/v0/pin/rm
-func LoadPinRmAPI(kuboCfg *config.KuboPinRmConfig, vegetaCfg *config.VegetaConfig, ipfsCfg *config.IPFSConfig) {
-	cids := loadCIDsFromFile(vegetaCfg.CIDFilePath)
-	if len(cids) == 0 {
-		log.Fatal("No CIDs found for unpinning")
-	}
-	time.Sleep(time.Duration(kuboCfg.APIPinRmSleepSec) * time.Second)
+func LoadPinRmAPI(cfg *config.KuboPinRmConfig, vcfg *config.VegetaConfig, ipfs *config.IPFSConfig) {
+    cids := utils.LoadCIDs(vcfg.CIDFilePath)
 
-	var idx uint64
-	rate := vegeta.Rate{Freq: kuboCfg.APIPinRmRPS, Per: time.Second}
-	ipfsPinRmURL := utils.CreateIpfsApiUrl(ipfsCfg.BaseURL, ipfsCfg.APIVersion, kuboCfg.APIPinRmPath)
+    time.Sleep(time.Duration(cfg.APIPinRmSleepSec) * time.Second)
 
-	targeter := func(t *vegeta.Target) error {
-		cid := cids[atomic.AddUint64(&idx, 1)%uint64(len(cids))]
-		url := fmt.Sprintf("%s?arg=%s&recursive=true", ipfsPinRmURL, cid)
+    var idx uint64
+    urlBase := utils.CreateIpfsApiUrl(ipfs.BaseURL, ipfs.APIVersion, cfg.APIPinRmPath)
 
-		*t = vegeta.Target{
-			Method: "POST",
-			URL:    url,
-			Header: http.Header{
-				"Content-Type": []string{"application/x-www-form-urlencoded"},
-			},
-		}
-		return nil
-	}
+    target := func(t *vegeta.Target) error {
+        cid := cids[atomic.AddUint64(&idx, 1)%uint64(len(cids))]
+        *t = vegeta.Target{
+            Method: "POST",
+            URL:    fmt.Sprintf("%s?arg=%s&recursive=true", urlBase, cid),
+            Header: http.Header{"Content-Type": {"application/x-www-form-urlencoded"}},
+        }
+        return nil
+    }
 
-	duration := time.Duration(kuboCfg.APIPinRmDurationSec) * time.Second
-	runVegetaAttack("pin/rm", targeter, rate, duration)
+    rate := vegeta.Rate{Freq: cfg.APIPinRmRPS, Per: time.Second}
+    duration := time.Duration(cfg.APIPinRmDurationSec) * time.Second
+
+    utils.RunVegetaAttack("pin/rm", target, rate, duration, nil)
 }
