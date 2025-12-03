@@ -10,6 +10,7 @@ type Config struct {
 
 	CIDFilePath  string `mapstructure:"CID_FILE_PATH"`
 	IPNSFilePath string `mapstructure:"IPNS_FILE_PATH"`
+	ResultDir    string `mapstructure:"RESULT_DIR"`
 
 	APIAddPath        string `mapstructure:"API_ADD_PATH"`
 	APIAddRPS         int    `mapstructure:"API_ADD_RPS"`

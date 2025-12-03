@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -21,17 +22,31 @@ func CreateIpfsApiUrl(baseURL string, apiVersion string, apiPath string) string 
 	return baseURL+apiVersion+apiPath
 }
 
-func GenerateVegetaPlot(filename string) {
-	plotFile := filename + ".html"
-	cmd := exec.Command("vegeta", "plot", filename+".bin")
-	htmlOut, _ := os.Create(plotFile)
-	cmd.Stdout = htmlOut
-	if err := cmd.Run(); err != nil {
-		log.Printf("failed to generate plot: %v", err)
-	}
-	htmlOut.Close()
-	fmt.Printf("Generated Vegeta plot: %s\n", plotFile)
+func GenerateVegetaPlot(filename string, resultsDir string) {
+    binFile := filepath.Join(resultsDir, filename+".bin")
+    plotFile := filepath.Join(resultsDir, filename+".html")
+
+    fi, err := os.Stat(binFile)
+    if err != nil || fi.Size() == 0 {
+        log.Printf("Skipping plot generation: %s not found or empty", binFile)
+        return
+    }
+
+    cmd := exec.Command("vegeta", "plot", binFile)
+    out, err := cmd.CombinedOutput()
+    if err != nil {
+        log.Printf("failed to generate plot: %v, output: %s", err, string(out))
+        return
+    }
+
+    if err := os.WriteFile(plotFile, out, 0644); err != nil {
+        log.Printf("failed to write plot file: %v", err)
+        return
+    }
+
+    fmt.Printf("Generated Vegeta plot: %s\n", plotFile)
 }
+
 
 func StrdioTestingResults(metrics vegeta.Metrics, apiName string) {
 	fmt.Printf("\n---+ %s+ ---\n", apiName)
@@ -41,10 +56,15 @@ func StrdioTestingResults(metrics vegeta.Metrics, apiName string) {
 	fmt.Printf("Latency P50: %s  P95: %s  P99: %s\n", metrics.Latencies.P50, metrics.Latencies.P95, metrics.Latencies.P99)
 }
 
-func SaveMetricsToJSON(metrics vegeta.Metrics, filename string) {
-	mf, _ := os.Create(filename + ".json")
-	json.NewEncoder(mf).Encode(metrics)
-	mf.Close()
+func SaveMetricsToJSON(metrics vegeta.Metrics, filename string, resultsDir string) {
+    path := filepath.Join(resultsDir, filename+".json")
+    mf, err := os.Create(path)
+    if err != nil {
+        log.Printf("cannot create metrics JSON file: %v", err)
+        return
+    }
+    defer mf.Close()
+    json.NewEncoder(mf).Encode(metrics)
 }
 
 func RandomHex(n int) (string, error) {
@@ -61,21 +81,23 @@ func RandomBytes(n int) ([]byte, error) {
 	return b, err
 }
 
-func SaveCIDs(path string, cids []string) {
-	if len(cids) == 0 {
-		fmt.Println("No CIDs to save")
-		return
-	}
-	f, err := os.Create(path)
-	if err != nil {
-		log.Fatalf("cannot create %s: %v", path, err)
-	}
-	defer f.Close()
+func SaveCIDs(path string, cids []string, resultsDir string) {
+    if len(cids) == 0 {
+        fmt.Println("No CIDs to save")
+        return
+    }
 
-	if err := json.NewEncoder(f).Encode(cids); err != nil {
-		log.Fatalf("cannot encode CIDs: %v", err)
-	}
-	fmt.Printf("Saved %d CIDs to %s\n", len(cids), path)
+    fullPath := filepath.Join(resultsDir, path)
+    f, err := os.Create(fullPath)
+    if err != nil {
+        log.Fatalf("cannot create %s: %v", fullPath, err)
+    }
+    defer f.Close()
+
+    if err := json.NewEncoder(f).Encode(cids); err != nil {
+        log.Fatalf("cannot encode CIDs: %v", err)
+    }
+    fmt.Printf("Saved %d CIDs to %s\n", len(cids), fullPath)
 }
 
 func LoadCIDs(path string) []string {
@@ -156,13 +178,13 @@ func WriteRandomMultipartFile(w *multipart.Writer, size int) (string, error) {
 // сохраняет metrics->json, вызывает utils.GenerateVegetaPlot,
 // логирует ошибки и вызывает optional resultHandler для каждой записи.
 
-func RunVegetaAttack(name string, targeter vegeta.Targeter, rate vegeta.Rate, duration time.Duration, resultHandler func(*vegeta.Result)) (vegeta.Metrics, error) {
+func RunVegetaAttack(name string, resultsDir string, targeter vegeta.Targeter, rate vegeta.Rate, duration time.Duration, resultHandler func(*vegeta.Result)) (vegeta.Metrics, error) {
 	attacker := vegeta.NewAttacker(vegeta.Timeout(30 * time.Second))
 	results := attacker.Attack(targeter, rate, duration, fmt.Sprintf("ipfs-%s", name))
 
 	var metrics vegeta.Metrics
 
-	resultFile := fmt.Sprintf("results_%s.bin", name)
+	resultFile := fmt.Sprintf("%sresults_%s.bin", resultsDir, name)
 	outFile, err := os.Create(resultFile)
 	if err != nil {
 		return metrics, fmt.Errorf("create result file: %w", err)
@@ -189,8 +211,8 @@ func RunVegetaAttack(name string, targeter vegeta.Targeter, rate vegeta.Rate, du
 
 	StrdioTestingResults(metrics, "/api/v0/"+name)
 
-	SaveMetricsToJSON(metrics, fmt.Sprintf("metrics_%s", name))
-	GenerateVegetaPlot(fmt.Sprintf("plot_%s", name))
+	SaveMetricsToJSON(metrics, fmt.Sprintf("metrics_%s", name), resultsDir)
+	GenerateVegetaPlot(fmt.Sprintf("results_%s", name), resultsDir)
 
 	return metrics, nil
 }

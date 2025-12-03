@@ -8,6 +8,7 @@ type IPFSConfig struct {
 type VegetaConfig struct {
 	CIDFilePath  string
 	IPNSFilePath string
+	ResultDir    string
 }
 
 type KuboAddConfig struct {

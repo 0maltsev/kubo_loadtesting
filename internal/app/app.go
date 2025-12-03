@@ -7,6 +7,8 @@ import (
 	cat_apiloaders "kubo_loadtesting/internal/apiLoaders/catAPI"
 	ipns_apiloaders "kubo_loadtesting/internal/apiLoaders/ipnsAPI"
 	pin_apiloaders "kubo_loadtesting/internal/apiLoaders/pinAPI"
+	"log"
+	"os"
 	"time"
 )
 
@@ -46,6 +48,10 @@ func NewApp(cfg *config.Config) *App {
 }
 
 func (a *App) StartLoadTest() error {
+	if err := os.MkdirAll(a.VegetaCfg.ResultDir, 0755); err != nil {
+		log.Fatalf("cannot create results directory: %v", err)
+	}
+	
 	fmt.Println("=== Starting IPFS Load Testing ===")
 	start := time.Now()
 

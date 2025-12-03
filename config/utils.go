@@ -11,6 +11,7 @@ func ComposeVegetaCfgFromGeneralCfg(generalCfg *Config) *VegetaConfig {
 	return &VegetaConfig{
 		CIDFilePath:  generalCfg.CIDFilePath,
 		IPNSFilePath: generalCfg.IPNSFilePath,
+		ResultDir: generalCfg.ResultDir,
 	}
 }
 

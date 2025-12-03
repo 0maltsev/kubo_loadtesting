@@ -15,7 +15,7 @@ import (
 
 // Vegeta load test against /api/v0/cat
 func LoadCatAPI(kuboCfg *config.KuboCatConfig, vegetaCfg *config.VegetaConfig, ipfsCfg *config.IPFSConfig) {
-	file, err := os.Open(vegetaCfg.CIDFilePath)
+	file, err := os.Open(vegetaCfg.ResultDir + vegetaCfg.CIDFilePath)
 	if err != nil {
 		log.Fatalf("could not open CID file: %v", err)
 	}
@@ -48,5 +48,5 @@ func LoadCatAPI(kuboCfg *config.KuboCatConfig, vegetaCfg *config.VegetaConfig, i
 		return nil
 	}
 
-	utils.RunVegetaAttack( kuboCfg.APICatTestName, targeter, rate, duration, nil)
+	utils.RunVegetaAttack( kuboCfg.APICatTestName, vegetaCfg.ResultDir, targeter, rate, duration, nil)
 }

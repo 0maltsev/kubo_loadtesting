@@ -14,7 +14,7 @@ import (
 
 // LoadIPNSPublishAPI publishes CIDs via IPNS and measures propagation time.
 func LoadIPNSPublishAPI(kuboCfg *config.KuboNamePublishConfig, vegetaCfg *config.VegetaConfig, ipfsCfg *config.IPFSConfig) {
-	cids := utils.LoadCIDs(vegetaCfg.CIDFilePath)
+	cids := utils.LoadCIDs(vegetaCfg.ResultDir + vegetaCfg.CIDFilePath)
 	if len(cids) == 0 {
 		log.Fatal("No CIDs found for IPNS publish")
 	}
@@ -28,7 +28,7 @@ func LoadIPNSPublishAPI(kuboCfg *config.KuboNamePublishConfig, vegetaCfg *config
 	ipnsNames := make([]string, 0, len(cids))
 	var idx int
 
-	ipfsPublishURL := ipfsCfg.BaseURL + ipfsCfg.APIVersion + kuboCfg.APINamePublishPath
+	ipfsPublishURL := utils.CreateIpfsApiUrl(ipfsCfg.BaseURL, ipfsCfg.APIVersion, kuboCfg.APINamePublishPath)
 
 	targeter := func(t *vegeta.Target) error {
 		cid := cids[idx%len(cids)]
@@ -70,7 +70,7 @@ func LoadIPNSPublishAPI(kuboCfg *config.KuboNamePublishConfig, vegetaCfg *config
 
 	duration := time.Duration(kuboCfg.APINamePublishDurationSec) * time.Second
 
-	if _, err := utils.RunVegetaAttack("ipns_publish", targeter, rate, duration, handler); err != nil {
+	if _, err := utils.RunVegetaAttack("ipns_publish", vegetaCfg.ResultDir, targeter, rate, duration, handler); err != nil {
 		log.Fatalf("ipns publish attack failed: %v", err)
 	}
 

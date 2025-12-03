@@ -11,8 +11,8 @@ import (
     vegeta "github.com/tsenart/vegeta/v12/lib"
 )
 
-func LoadPinAddAPI(cfg *config.KuboPinAddConfig, vcfg *config.VegetaConfig, ipfs *config.IPFSConfig) {
-    cids := utils.LoadCIDs(vcfg.CIDFilePath)
+func LoadPinAddAPI(cfg *config.KuboPinAddConfig, vegetaCfg *config.VegetaConfig, ipfs *config.IPFSConfig) {
+    cids := utils.LoadCIDs(vegetaCfg.ResultDir + vegetaCfg.CIDFilePath)
 
     var idx uint64
     urlBase := utils.CreateIpfsApiUrl(ipfs.BaseURL, ipfs.APIVersion, cfg.APIPinAddPath)
@@ -30,11 +30,11 @@ func LoadPinAddAPI(cfg *config.KuboPinAddConfig, vcfg *config.VegetaConfig, ipfs
     rate := vegeta.Rate{Freq: cfg.APIPinAddRPS, Per: time.Second}
     duration := time.Duration(cfg.APIPinAddDurationSec) * time.Second
 
-    utils.RunVegetaAttack("pin/add", target, rate, duration, nil)
+    utils.RunVegetaAttack("pin/add", vegetaCfg.ResultDir, target, rate, duration, nil)
 }
 
-func LoadPinRmAPI(cfg *config.KuboPinRmConfig, vcfg *config.VegetaConfig, ipfs *config.IPFSConfig) {
-    cids := utils.LoadCIDs(vcfg.CIDFilePath)
+func LoadPinRmAPI(cfg *config.KuboPinRmConfig, vegetaCfg *config.VegetaConfig, ipfs *config.IPFSConfig) {
+    cids := utils.LoadCIDs(vegetaCfg.ResultDir + vegetaCfg.CIDFilePath)
 
     time.Sleep(time.Duration(cfg.APIPinRmSleepSec) * time.Second)
 
@@ -54,5 +54,5 @@ func LoadPinRmAPI(cfg *config.KuboPinRmConfig, vcfg *config.VegetaConfig, ipfs *
     rate := vegeta.Rate{Freq: cfg.APIPinRmRPS, Per: time.Second}
     duration := time.Duration(cfg.APIPinRmDurationSec) * time.Second
 
-    utils.RunVegetaAttack("pin/rm", target, rate, duration, nil)
+    utils.RunVegetaAttack("pin/rm", vegetaCfg.ResultDir, target, rate, duration, nil)
 }
