@@ -39,3 +39,4 @@ Thumbs.db
 # Binary
 main
 agent-builder-server
+/results/*

@@ -55,26 +55,21 @@ func (a *App) StartLoadTest() error {
 	fmt.Println("=== Starting IPFS Load Testing ===")
 	start := time.Now()
 
-	fmt.Println("\n--- /api/v0/add Load Test ---")
-	add_apiloaders.LoadAddAPI(a.KuboAddCfg, a.VegetaCfg, a.IPFSCfg)
+	runTest := func(name string, f func()) {
+		fmt.Printf("\n--- %s Load Test: START ---\n", name)
+		t0 := time.Now()
+		f()
+		fmt.Printf("--- %s Load Test: DONE (%.2fs) ---\n", name, time.Since(t0).Seconds())
+	}
 
-	fmt.Println("\n--- /api/v0/cat Load Test ---")
-	cat_apiloaders.LoadCatAPI(a.KuboCatCfg, a.VegetaCfg, a.IPFSCfg)
+	runTest("/api/v0/add", func() { add_apiloaders.LoadAddAPI(a.KuboAddCfg, a.VegetaCfg, a.IPFSCfg) })
+	runTest("/api/v0/cat", func() { cat_apiloaders.LoadCatAPI(a.KuboCatCfg, a.VegetaCfg, a.IPFSCfg) })
+	runTest("/api/v0/pin/add", func() { pin_apiloaders.LoadPinAddAPI(a.KuboPinAddCfg, a.VegetaCfg, a.IPFSCfg) })
+	runTest("/api/v0/pin/rm", func() { pin_apiloaders.LoadPinRmAPI(a.KuboPinRmCfg, a.VegetaCfg, a.IPFSCfg) })
+	runTest("/api/v0/name/publish", func() { ipns_apiloaders.LoadIPNSPublishAPI(a.KuboNamePublishCfg, a.VegetaCfg, a.IPFSCfg) })
+	runTest("/api/v0/name/resolve", func() { ipns_apiloaders.LoadIPNSResolveAPI(a.KuboNameResolveCfg, a.VegetaCfg, a.IPFSCfg) })
 
-	fmt.Println("\n--- /api/v0/pin/add Load Test ---")
-	pin_apiloaders.LoadPinAddAPI(a.KuboPinAddCfg, a.VegetaCfg, a.IPFSCfg)
-
-	fmt.Println("\n--- /api/v0/pin/rm Load Test ---")
-	pin_apiloaders.LoadPinRmAPI(a.KuboPinRmCfg, a.VegetaCfg, a.IPFSCfg)
-
-	fmt.Println("\n--- /api/v0/name/publish Load Test ---")
-	ipns_apiloaders.LoadIPNSPublishAPI(a.KuboNamePublishCfg, a.VegetaCfg, a.IPFSCfg)
-
-	fmt.Println("\n--- /api/v0/name/resolve Load Test ---")
-	ipns_apiloaders.LoadIPNSResolveAPI(a.KuboNameResolveCfg, a.VegetaCfg, a.IPFSCfg)
-
-	elapsed := time.Since(start)
-	fmt.Printf("\n=== Finished IPFS Load Testing in %s ===\n", elapsed)
-
+	fmt.Printf("\n=== Finished IPFS Load Testing in %s ===\n", time.Since(start))
 	return nil
 }
+

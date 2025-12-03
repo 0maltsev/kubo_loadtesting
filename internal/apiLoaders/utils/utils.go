@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"github.com/schollz/progressbar/v3"
 
 	vegeta "github.com/tsenart/vegeta/v12/lib"
 )
@@ -179,42 +180,51 @@ func WriteRandomMultipartFile(w *multipart.Writer, size int) (string, error) {
 // логирует ошибки и вызывает optional resultHandler для каждой записи.
 
 func RunVegetaAttack(name string, resultsDir string, targeter vegeta.Targeter, rate vegeta.Rate, duration time.Duration, resultHandler func(*vegeta.Result)) (vegeta.Metrics, error) {
-	attacker := vegeta.NewAttacker(vegeta.Timeout(30 * time.Second))
-	results := attacker.Attack(targeter, rate, duration, fmt.Sprintf("ipfs-%s", name))
+    attacker := vegeta.NewAttacker(vegeta.Timeout(30 * time.Second))
+    results := attacker.Attack(targeter, rate, duration, fmt.Sprintf("ipfs-%s", name))
 
-	var metrics vegeta.Metrics
+    var metrics vegeta.Metrics
 
-	resultFile := fmt.Sprintf("%sresults_%s.bin", resultsDir, name)
-	outFile, err := os.Create(resultFile)
-	if err != nil {
-		return metrics, fmt.Errorf("create result file: %w", err)
-	}
-	defer outFile.Close()
-	enc := vegeta.NewEncoder(outFile)
+    resultFile := fmt.Sprintf("%sresults_%s.bin", resultsDir, name)
+    outFile, err := os.Create(resultFile)
+    if err != nil {
+        return metrics, fmt.Errorf("create result file: %w", err)
+    }
+    defer outFile.Close()
+    enc := vegeta.NewEncoder(outFile)
 
-	for res := range results {
-		metrics.Add(res)
-		if err := enc.Encode(res); err != nil {
-			log.Printf("[helpers] failed to encode result: %v", err)
-		}
+    totalRequests := int(rate.Freq * int(duration.Seconds()))
+    bar := progressbar.NewOptions(totalRequests,
+        progressbar.OptionSetDescription("Running "+name),
+        progressbar.OptionShowCount(),
+        progressbar.OptionSetWidth(30),
+    )
 
-		if resultHandler != nil {
-			resultHandler(res)
-		}
+    for res := range results {
+        metrics.Add(res)
+        if err := enc.Encode(res); err != nil {
+            log.Printf("[helpers] failed to encode result: %v", err)
+        }
 
-		if res.Code != http.StatusOK {
-			log.Printf("[%s] ERROR: Code=%d latency=%s bodylen=%d", name, res.Code, res.Latency, len(res.Body))
-		}
-	}
+        if resultHandler != nil {
+            resultHandler(res)
+        }
 
-	metrics.Close()
+        if res.Code != http.StatusOK {
+            log.Printf("[%s] ERROR: Code=%d latency=%s bodylen=%d", name, res.Code, res.Latency, len(res.Body))
+        }
 
-	StrdioTestingResults(metrics, "/api/v0/"+name)
+        bar.Add(1) // Продвигаем прогресс
+    }
 
-	SaveMetricsToJSON(metrics, fmt.Sprintf("metrics_%s", name), resultsDir)
-	GenerateVegetaPlot(fmt.Sprintf("results_%s", name), resultsDir)
+    metrics.Close()
 
-	return metrics, nil
+    fmt.Println() // перенос строки после прогресс-бара
+    StrdioTestingResults(metrics, "/api/v0/"+name)
+    SaveMetricsToJSON(metrics, fmt.Sprintf("metrics_%s", name), resultsDir)
+    GenerateVegetaPlot(fmt.Sprintf("results_%s", name), resultsDir)
+
+    return metrics, nil
 }
 
 func IPFSKeyExists() (string, error) {
@@ -250,11 +260,9 @@ func MeasureIPNSPropagation(name string, ipfsCfg *config.IPFSConfig, timeout tim
 		elapsed := time.Since(start)
 		resp, err := http.Post(fmt.Sprintf("%s?arg=%s", ipfsResolveURL, name), "", nil)
 		if err == nil && resp.StatusCode == http.StatusOK {
-			log.Printf("[IPNS Propagation] Name=%s propagated in %s", name, elapsed)
 			return
 		}
 		if elapsed > timeout {
-			log.Printf("[IPNS Propagation] Name=%s not resolvable after %s", name, elapsed)
 			return
 		}
 		time.Sleep(1 * time.Second)
