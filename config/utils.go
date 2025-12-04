@@ -2,8 +2,9 @@ package config
 
 func ComposeIPFSCfgFromGeneralCfg(generalCfg *Config) *IPFSConfig {
 	return &IPFSConfig{
-		BaseURL:    generalCfg.BaseURL,
-		APIVersion: generalCfg.APIVersion,
+		BaseURL:         generalCfg.BaseURL,
+		APIVersion:      generalCfg.APIVersion,
+		ResolverBaseURL: generalCfg.ResolverBaseURL,
 	}
 }
 
@@ -11,7 +12,7 @@ func ComposeVegetaCfgFromGeneralCfg(generalCfg *Config) *VegetaConfig {
 	return &VegetaConfig{
 		CIDFilePath:  generalCfg.CIDFilePath,
 		IPNSFilePath: generalCfg.IPNSFilePath,
-		ResultDir: generalCfg.ResultDir,
+		ResultDir:    generalCfg.ResultDir,
 	}
 }
 

@@ -1,8 +1,9 @@
 package config
 
 type IPFSConfig struct {
-	BaseURL    string
-	APIVersion string
+	BaseURL         string
+	APIVersion      string
+	ResolverBaseURL string
 }
 
 type VegetaConfig struct {

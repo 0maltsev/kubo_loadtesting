@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
 	"github.com/schollz/progressbar/v3"
 
 	vegeta "github.com/tsenart/vegeta/v12/lib"
@@ -210,7 +211,7 @@ func RunVegetaAttack(name string, resultsDir string, targeter vegeta.Targeter, r
         }
 
         if res.Code != http.StatusOK {
-            log.Printf("[%s] ERROR: Code=%d latency=%s bodylen=%d", name, res.Code, res.Latency, len(res.Body))
+            log.Printf("[%s] ERROR: Code=%d latency=%s bodylen=%d %s", name, res.Code, res.Latency, len(res.Body), res.Body)
         }
 
         bar.Add(1) // Продвигаем прогресс
@@ -234,36 +235,44 @@ func IPFSKeyExists() (string, error) {
 	return string(out), nil
 }
 
-func EnsureIPFSKeyExists(keyName string) {
-	out, err := IPFSKeyExists()
+// Be aware of exec command if you use custom nodes
+func EnsureIPFSKeyExists(keyName, repoDir string) {
+	out, err := exec.Command("ipfs", "key", "list", "--repo-dir", repoDir).Output()
 	if err != nil {
-		log.Fatalf("failed to list IPFS keys: %v", err)
+		log.Fatalf("failed to list IPFS keys in %s: %v", repoDir, err)
 	}
-	if !strings.Contains(out, keyName) {
-		log.Printf("Generating IPFS key: %s", keyName)
-		if err := exec.Command("ipfs", "key", "gen", keyName).Run(); err != nil {
-			log.Fatalf("failed to generate IPFS key %s: %v", keyName, err)
+
+	if !strings.Contains(string(out), keyName) {
+		cmd := exec.Command("ipfs", "key", "gen", keyName, "--repo-dir", repoDir)
+		if err := cmd.Run(); err != nil {
+			log.Fatalf("failed to generate IPFS key %s in repo %s: %v", keyName, repoDir, err)
 		}
+	} else {
+		log.Printf("IPFS key %s already exists in repo %s", keyName, repoDir)
 	}
 }
 
-func MeasureIPNSPropagation(name string, ipfsCfg *config.IPFSConfig, timeout time.Duration) {
-	start := time.Now()
-	ipfsResolveURL := ipfsCfg.BaseURL + ipfsCfg.APIVersion + "name/resolve"
+func MeasurePropagation(name string, ipfsCfg *config.IPFSConfig, timeout time.Duration, publishTime time.Time) time.Duration {
 
+	resolveURL := fmt.Sprintf("%sname/resolve?arg=%s&recursive=true&nocache=true&dht-record-count=16&dht-timeout=30s",
+		ipfsCfg.ResolverBaseURL+ipfsCfg.APIVersion, name)
+
+	start := time.Now()
 	if timeout <= 0 {
-		timeout = 1 * time.Minute
+		timeout = 2 * time.Minute
 	}
 
 	for {
-		elapsed := time.Since(start)
-		resp, err := http.Post(fmt.Sprintf("%s?arg=%s", ipfsResolveURL, name), "", nil)
+		resp, err := http.Post(resolveURL, "application/x-www-form-urlencoded", nil)
 		if err == nil && resp.StatusCode == http.StatusOK {
-			return
+			return time.Since(publishTime)
 		}
-		if elapsed > timeout {
-			return
+
+		if time.Since(start) > timeout {
+			log.Printf("[IPNS Propagation] TIMEOUT for %s", name)
+			return timeout
 		}
+
 		time.Sleep(1 * time.Second)
 	}
 }

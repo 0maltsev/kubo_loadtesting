@@ -63,6 +63,25 @@ Example config values include:
 You can edit config/config.go or provide your own config struct.
 
 ---
+## Config IPFS nodes
+Run the initialization and configuration:
+```bash
+make init
+make config
+```
+This sets up two IPFS nodes with separate repositories and ports:
+
+Base node → repository: ~/.ipfs_node_base, ports: 4003 (Swarm), 5003 (API), 8082 (Gateway)
+
+Resolver node → repository: ~/.ipfs_node_resolver, ports: 4002 (Swarm), 5002 (API), 8081 (Gateway)
+
+Start both nodes simultaneously:
+```bash
+make daemon
+```
+This runs both IPFS daemons in the background on your local machine.
+
+---
 ## Running tests
 Run the main test runner:
 ```bash

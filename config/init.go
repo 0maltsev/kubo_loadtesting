@@ -5,8 +5,9 @@ import (
 )
 
 type Config struct {
-	BaseURL    string `mapstructure:"BASE_URL"`
-	APIVersion string `mapstructure:"API_VERSION"`
+	BaseURL         string `mapstructure:"BASE_URL"`
+	APIVersion      string `mapstructure:"API_VERSION"`
+	ResolverBaseURL string `mapstructure:"RESOLVER_BASE_URL"`
 
 	CIDFilePath  string `mapstructure:"CID_FILE_PATH"`
 	IPNSFilePath string `mapstructure:"IPNS_FILE_PATH"`
